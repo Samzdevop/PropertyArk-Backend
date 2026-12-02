@@ -359,7 +359,7 @@ model Property {
   reviewedBy      String?
   reviewedAt      DateTime?
   rejectionReason String?
-
+  
   @@index([vendorId])
   @@index([staffId])
   @@index([status])
@@ -368,6 +368,7 @@ model Property {
   @@index([city, state])
 }
 
+ 
 model ProfessionalService {
   id                String        @id @default(cuid())
   requestNumber     String        @unique

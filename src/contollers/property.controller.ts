@@ -45,7 +45,14 @@ export const createProperty = async (
       'CREATE_PROPERTY',
       'PROPERTY',
       property.id,
-      { propertyName: property.name, listingStatus: PropertyListingStatus.PENDING },
+      { 
+        propertyName: property.name, 
+        listingStatus: PropertyListingStatus.PENDING,
+        ...(user.role === Role.ADMIN && req.body.vendorId && {
+          createdOnBehalfOf: req.body.vendorId,
+          createdByAdmin: user.id
+        })
+      },
       req
     );
 

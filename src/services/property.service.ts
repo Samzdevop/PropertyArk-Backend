@@ -303,6 +303,7 @@ export class PropertyService {
       salePrice,
       landFee,
       shortletAmount,
+      vendorId: targetVendorId,
       staffId,
       status,
       checkInTime,
@@ -361,6 +362,7 @@ export class PropertyService {
         );
       }
 
+
       const vendor = await prisma.user.findUnique({
         where: {
           id: staffId,
@@ -407,6 +409,30 @@ export class PropertyService {
       }
 
       vendorId = userId;
+    }
+
+    if (userRole === Role.ADMIN) {
+      if (targetVendorId) {
+        const vendor = await prisma.user.findUnique({
+          where: { id: targetVendorId, role: Role.VENDOR },
+          select: { id: true, ninVerificationStatus: true }
+        });
+        if (!vendor) throw new NotFoundError("Vendor not found");
+
+        // OPTIONAL: enforce vendor NIN verification for admin-created properties too.
+        // Comment this out if admins should be able to seed properties for unverified vendors.
+        // if (vendor.ninVerificationStatus !== VerificationStatus.VERIFIED) {
+        //   throw new ForbiddenError("Target vendor's NIN is not verified");
+        // }
+
+        vendorId = vendor.id;
+
+        // If admin didn't pass a staffId, attribute the record to the admin (audit trail).
+        if (!staffId) staffIdToUse = userId;
+      } else {
+        // Preserve existing behaviour — admin as vendor fallback
+        vendorId = userId;
+      }
     }
 
     const propertyData: any = {
@@ -510,6 +536,18 @@ export class PropertyService {
       this.uploadPropertyMediaInBackground(property.id, files);
     }
 
+    if (userRole === Role.ADMIN && targetVendorId && targetVendorId !== userId) {
+      await prisma.notification.create({
+        data: {
+          userId:  targetVendorId,
+          type:    'GENERAL',
+          title:   'Property Created on Your Behalf',
+          message: `An admin created the property "${property.name}" on your behalf. It is pending review.`,
+          data:    { propertyId: property.id }
+        }
+      });
+    }
+    
     return property;
   }
 

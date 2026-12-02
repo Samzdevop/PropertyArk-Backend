@@ -39651,3 +39651,8 @@
 2026-10-22 21:39:46 [32minfo[39m [32mEncryption initialized successfully[39m
 2026-10-22 21:39:46 [32minfo[39m [32mSocket.IO server initialized[39m
 2026-10-22 21:39:46 [32minfo[39m [32mKey rotation job scheduled (daily)[39m
+2026-12-01 21:16:18 [32minfo[39m [32mKey manager initialized successfully[39m
+2026-12-01 21:16:18 [32minfo[39m [32mEncryption initialized successfully[39m
+2026-12-01 21:16:18 [32minfo[39m [32mSocket.IO server initialized[39m
+2026-12-01 21:16:18 [32minfo[39m [32mKey rotation job scheduled (daily)[39m
+2026-12-01 21:16:24 [32minfo[39m [32mSIGINT received. Starting graceful shutdown...[39m
