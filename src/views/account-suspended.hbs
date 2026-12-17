@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Account Suspended</title></head>
+<body style="font-family:Arial,sans-serif;background:#f5f5f5;padding:24px;">
+  <div style="max-width:600px;margin:0 auto;background:#fff;border-radius:8px;padding:32px;">
+    <h2 style="color:#1a1a1a;">Hello {{fullName}},</h2>
+    <p>Your Property Ark account has been <strong>suspended</strong> by an administrator.</p>
+    {{#if reason}}
+      <p><strong>Reason:</strong> {{reason}}</p>
+    {{/if}}
+    <p>While suspended you cannot log in or use any Property Ark services. If you believe this was a mistake, please contact our support team at
+      <a href="mailto:{{supportEmail}}">{{supportEmail}}</a>.
+    </p>
+    <p style="margin-top:32px;color:#666;font-size:12px;">© {{currentYear}} Property Ark. All rights reserved.</p>
+  </div>
+</body>
+</html>

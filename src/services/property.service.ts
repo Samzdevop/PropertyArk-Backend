@@ -532,6 +532,7 @@ export class PropertyService {
       }
     }
 
+    
     if (files && Object.keys(files).length > 0) {
       this.uploadPropertyMediaInBackground(property.id, files);
     }

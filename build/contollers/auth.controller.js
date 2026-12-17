@@ -316,6 +316,7 @@ const login = async (req, res, next) => {
         });
         const token = (0, generateToken_1.default)({
             id: user.id,
+            tokenVersion: user.tokenVersion,
         });
         (0, sendSuccessResponse_1.sendSuccessResponse)(res, "Login successful", { token, user: userData });
     }
@@ -419,16 +420,25 @@ const logout = async (req, res, next) => {
     try {
         const userId = req.user?.id;
         if (userId) {
-            await prisma_1.default.activityLog.create({
-                data: {
-                    userId,
-                    action: 'LOGOUT',
-                    entityType: 'USER',
-                    entityId: userId,
-                    ipAddress: req.ip,
-                    userAgent: req.get('user-agent')
-                }
-            });
+            await prisma_1.default.$transaction([
+                prisma_1.default.activityLog.create({
+                    data: {
+                        userId,
+                        action: "LOGOUT",
+                        entityType: "USER",
+                        entityId: userId,
+                        ipAddress: req.ip,
+                        userAgent: req.get("user-agent"),
+                    },
+                }),
+                prisma_1.default.user.update({
+                    where: { id: userId },
+                    data: {
+                        lastLogin: new Date(),
+                        tokenVersion: { increment: 1 }, // 🔑 invalidates all existing JWTs
+                    },
+                }),
+            ]);
         }
         (0, sendSuccessResponse_1.sendSuccessResponse)(res, "Logged out successfully");
     }

@@ -16,6 +16,7 @@ const BadRequestError_1 = require("../errors/BadRequestError");
 const serialize_utils_1 = require("../utils/serialize.utils");
 const activity_controller_1 = require("./activity.controller");
 const viewTracking_service_1 = require("../services/viewTracking.service");
+const creditPoint_service_1 = require("../services/creditPoint.service");
 const createProperty = async (req, res, next) => {
     try {
         const user = req.user;
@@ -29,8 +30,40 @@ const createProperty = async (req, res, next) => {
                 throw new ForbiddenError_1.ForbiddenError("Your NIN must be verified by admin before you can list properties");
             }
         }
+        const billingUserId = user.role === client_1.Role.ADMIN && req.body.vendorId ? req.body.vendorId : user.id;
+        // Only charge VENDOR users (admin creating for self doesn't charge)
+        const billingUser = await prisma_1.default.user.findUnique({
+            where: { id: billingUserId },
+            select: { id: true, role: true, creditPoints: true },
+        });
+        if (!billingUser)
+            throw new NotFoundError_1.NotFoundError("Billing user not found");
+        if (billingUser.role === client_1.Role.VENDOR) {
+            const check = await creditPoint_service_1.CreditPointService.canCreateProperty(billingUserId);
+            if (!check.canCreate) {
+                throw new BadRequestError_1.BadRequestError(check.message || "Insufficient credit points");
+            }
+        }
         const property = await property_service_1.PropertyService.createProperty(user.id, user.role, req.body, files);
-        await (0, activity_controller_1.logActivity)(user.id, 'CREATE_PROPERTY', 'PROPERTY', property.id, { propertyName: property.name, listingStatus: client_1.PropertyListingStatus.PENDING }, req);
+        if (billingUser.role === client_1.Role.VENDOR) {
+            const settings = await creditPoint_service_1.CreditPointService.getSettings();
+            try {
+                await creditPoint_service_1.CreditPointService.deductCreditPoints(billingUserId, settings.propertyCreationCost, client_1.CreditTransactionType.PROPERTY_CREATION, `Property creation: ${property.name}`, { propertyId: property.id });
+            }
+            catch (err) {
+                await prisma_1.default.property.delete({ where: { id: property.id } }).catch(() => { });
+                throw err;
+            }
+        }
+        await (0, activity_controller_1.logActivity)(user.id, 'CREATE_PROPERTY', 'PROPERTY', property.id, {
+            propertyName: property.name,
+            listingStatus: client_1.PropertyListingStatus.PENDING,
+            ...(user.role === client_1.Role.ADMIN && req.body.vendorId && {
+                createdOnBehalfOf: req.body.vendorId,
+                createdByAdmin: user.id,
+                billedVendor: req.body.vendorId,
+            })
+        }, req);
         (0, sendSuccessResponse_1.sendSuccessResponse)(res, "Property created successfully and is pending admin approval.", property, 201);
     }
     catch (error) {

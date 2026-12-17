@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.switchRoleSchema = exports.completeInquirySchema = exports.changePasswordSchema = exports.selfDeleteAccountSchema = exports.updateUserSchema = void 0;
+exports.switchRoleSchema = exports.completeInquirySchema = exports.changePasswordSchema = exports.getSuspendedUsersSchema = exports.unsuspendUserSchema = exports.suspendUserSchema = exports.selfDeleteAccountSchema = exports.updateUserSchema = void 0;
 const zod_1 = require("zod");
 const phoneFormat_1 = require("../utils/phoneFormat");
 exports.updateUserSchema = zod_1.z.object({
@@ -29,6 +29,30 @@ exports.selfDeleteAccountSchema = zod_1.z.object({
         confirmationPhrase: zod_1.z
             .string()
             .refine((val) => val === 'DELETE MY ACCOUNT', { message: 'Please type "DELETE MY ACCOUNT" exactly to confirm' }),
+    }),
+});
+exports.suspendUserSchema = zod_1.z.object({
+    params: zod_1.z.object({
+        userId: zod_1.z.string().cuid("Invalid user ID"),
+    }),
+    body: zod_1.z.object({
+        reason: zod_1.z
+            .string()
+            .max(500, "Reason must be less than 500 characters")
+            .optional(),
+    }),
+});
+exports.unsuspendUserSchema = zod_1.z.object({
+    params: zod_1.z.object({
+        userId: zod_1.z.string().cuid("Invalid user ID"),
+    }),
+});
+exports.getSuspendedUsersSchema = zod_1.z.object({
+    query: zod_1.z.object({
+        page: zod_1.z.string().optional(),
+        limit: zod_1.z.string().optional(),
+        role: zod_1.z.enum(["ADMIN", "VENDOR", "USER", "STAFF"]).optional(),
+        search: zod_1.z.string().optional(),
     }),
 });
 // export const updateProfileSchema = z.object({

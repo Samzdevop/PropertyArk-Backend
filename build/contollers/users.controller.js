@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.switchRole = exports.completeInquiry = exports.getUserInquiriesStats = exports.getUserDashboard = exports.changePassword = exports.removeAvatar = exports.updateAvatar = exports.selfDeleteAccount = exports.deleteUser = exports.getAllUsers = exports.adminUpdateUser = exports.updateProfile = exports.getProfile = void 0;
+exports.getSuspendedUsers = exports.unsuspendUser = exports.suspendUser = exports.switchRole = exports.completeInquiry = exports.getUserInquiriesStats = exports.getUserDashboard = exports.changePassword = exports.removeAvatar = exports.updateAvatar = exports.selfDeleteAccount = exports.deleteUser = exports.getAllUsers = exports.adminUpdateUser = exports.updateProfile = exports.getProfile = void 0;
 const prisma_1 = __importDefault(require("../prisma"));
 const sendSuccessResponse_1 = require("../utils/sendSuccessResponse");
 const NotFoundError_1 = require("../errors/NotFoundError");
@@ -17,6 +17,8 @@ const user_service_1 = require("../services/user.service");
 const attachBaseUrl_utils_1 = require("../utils/attachBaseUrl.utils");
 const serialize_utils_1 = require("../utils/serialize.utils");
 const logger_1 = __importDefault(require("../config/logger"));
+const mailTemplate_1 = require("../utils/mailTemplate");
+const mail_services_1 = require("../services/mail.services");
 const getProfile = async (req, res, next) => {
     try {
         const user = await prisma_1.default.user.findUnique({
@@ -560,3 +562,229 @@ const switchRole = async (req, res, next) => {
     }
 };
 exports.switchRole = switchRole;
+const suspendUser = async (req, res, next) => {
+    try {
+        const admin = req.user;
+        const { userId } = req.params;
+        const { reason } = req.body;
+        if (admin.role !== client_1.Role.ADMIN) {
+            throw new ForbiddenError_1.ForbiddenError("Only admins can suspend users");
+        }
+        if (!userId) {
+            throw new BadRequestError_1.BadRequestError("User ID is required");
+        }
+        if (userId === admin.id) {
+            throw new ForbiddenError_1.ForbiddenError("You cannot suspend your own account");
+        }
+        const target = await prisma_1.default.user.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                email: true,
+                fullName: true,
+                role: true,
+                isSuspended: true,
+                isDeleted: true,
+            },
+        });
+        if (!target) {
+            throw new NotFoundError_1.NotFoundError("User not found");
+        }
+        if (target.isDeleted) {
+            throw new BadRequestError_1.BadRequestError("Cannot suspend a deleted account");
+        }
+        // Protect against admin lockout. Flip to true if admins should be suspendable too.
+        const ALLOW_ADMIN_SUSPEND = false;
+        if (target.role === client_1.Role.ADMIN && !ALLOW_ADMIN_SUSPEND) {
+            throw new ForbiddenError_1.ForbiddenError("Admin accounts cannot be suspended");
+        }
+        if (target.isSuspended) {
+            throw new BadRequestError_1.BadRequestError("User is already suspended");
+        }
+        const updated = await prisma_1.default.$transaction(async (tx) => {
+            const user = await tx.user.update({
+                where: { id: target.id },
+                data: {
+                    isSuspended: true,
+                    // 🔑 invalidate all existing JWTs for this user
+                    tokenVersion: { increment: 1 },
+                    // only if you add the audit columns (see migration below):
+                    suspendedAt: new Date(),
+                    suspendedBy: admin.id,
+                    suspensionReason: reason || null,
+                },
+                select: {
+                    id: true,
+                    email: true,
+                    fullName: true,
+                    role: true,
+                    isSuspended: true,
+                    suspendedAt: true,
+                    suspendedBy: true,
+                    suspensionReason: true,
+                },
+            });
+            // In-app notification
+            await tx.notification.create({
+                data: {
+                    userId: target.id,
+                    type: "GENERAL",
+                    title: "Account Suspended",
+                    message: reason
+                        ? `Your account has been suspended. Reason: ${reason}. Please contact support.`
+                        : "Your account has been suspended. Please contact support.",
+                    data: { reason: reason || null, suspendedBy: admin.id },
+                },
+            });
+            return user;
+        });
+        // Audit log
+        await (0, activity_controller_1.logActivity)(admin.id, "SUSPEND_USER", "USER", target.id, {
+            targetEmail: target.email,
+            targetRole: target.role,
+            reason: reason || null,
+        }, req);
+        // Email notification (fire-and-forget — never block the response)
+        sendSuspensionEmail(target.email, target.fullName, reason).catch((err) => logger_1.default.error(`Suspension email failed for ${target.email}:`, err));
+        (0, sendSuccessResponse_1.sendSuccessResponse)(res, `${target.fullName}'s account has been suspended successfully`, updated);
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.suspendUser = suspendUser;
+/**
+ * Lift a suspension (admin only).
+ */
+const unsuspendUser = async (req, res, next) => {
+    try {
+        const admin = req.user;
+        const { userId } = req.params;
+        if (admin.role !== client_1.Role.ADMIN) {
+            throw new ForbiddenError_1.ForbiddenError("Only admins can unsuspend users");
+        }
+        const target = await prisma_1.default.user.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                email: true,
+                fullName: true,
+                role: true,
+                isSuspended: true,
+            },
+        });
+        if (!target)
+            throw new NotFoundError_1.NotFoundError("User not found");
+        if (!target.isSuspended)
+            throw new BadRequestError_1.BadRequestError("User is not suspended");
+        const updated = await prisma_1.default.$transaction(async (tx) => {
+            const user = await tx.user.update({
+                where: { id: target.id },
+                data: {
+                    isSuspended: false,
+                    suspendedAt: null,
+                    suspendedBy: null,
+                    suspensionReason: null,
+                },
+                select: {
+                    id: true,
+                    email: true,
+                    fullName: true,
+                    role: true,
+                    isSuspended: true,
+                },
+            });
+            await tx.notification.create({
+                data: {
+                    userId: target.id,
+                    type: "GENERAL",
+                    title: "Account Reinstated",
+                    message: "Your account suspension has been lifted. You can now log in again.",
+                },
+            });
+            return user;
+        });
+        await (0, activity_controller_1.logActivity)(admin.id, "UNSUSPEND_USER", "USER", target.id, { targetEmail: target.email, targetRole: target.role }, req);
+        (0, sendSuccessResponse_1.sendSuccessResponse)(res, `${target.fullName}'s suspension has been lifted`, updated);
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.unsuspendUser = unsuspendUser;
+const getSuspendedUsers = async (req, res, next) => {
+    try {
+        const admin = req.user;
+        if (admin.role !== client_1.Role.ADMIN) {
+            throw new ForbiddenError_1.ForbiddenError("Only admins can view suspended users");
+        }
+        const { page = 1, limit = 20, role, search } = req.query;
+        const skip = (Number(page) - 1) * Number(limit);
+        const where = { isSuspended: true, isDeleted: false };
+        if (role)
+            where.role = role;
+        if (search) {
+            where.OR = [
+                { email: { contains: search, mode: "insensitive" } },
+                { fullName: { contains: search, mode: "insensitive" } },
+            ];
+        }
+        const [users, total] = await Promise.all([
+            prisma_1.default.user.findMany({
+                where,
+                skip,
+                take: Number(limit),
+                orderBy: { suspendedAt: "desc" },
+                select: {
+                    id: true,
+                    email: true,
+                    fullName: true,
+                    role: true,
+                    suspendedAt: true,
+                    suspendedBy: true,
+                    suspensionReason: true,
+                },
+            }),
+            prisma_1.default.user.count({ where }),
+        ]);
+        (0, sendSuccessResponse_1.sendSuccessResponse)(res, "Suspended users retrieved successfully", {
+            users,
+            pagination: {
+                page: Number(page),
+                limit: Number(limit),
+                total,
+                pages: Math.ceil(total / Number(limit)),
+            },
+        });
+    }
+    catch (error) {
+        next(error);
+    }
+};
+exports.getSuspendedUsers = getSuspendedUsers;
+// ---------- Email helper ----------
+async function sendSuspensionEmail(email, fullName, reason) {
+    try {
+        const html = await (0, mailTemplate_1.render)("account-suspended", {
+            fullName,
+            reason: reason || "",
+            currentYear: new Date().getFullYear(),
+            supportEmail: process.env.SUPPORT_EMAIL || "support@propertyark.ng",
+        });
+        const mailOptions = {
+            to: email,
+            from: `"Property Ark" ${process.env.SENDER_EMAIL}`,
+            subject: "Your Property Ark account has been suspended",
+            text: reason
+                ? `Your account has been suspended. Reason: ${reason}`
+                : "Your account has been suspended. Please contact support.",
+            html,
+        };
+        if (process.env.NODE_ENV !== "test") {
+            await (0, mail_services_1.sendGraphMail)(mailOptions);
+        }
+    }
+    catch (err) {
+        logger_1.default.error(`Failed to send suspension email to ${email}:`, err);
+    }
+}

@@ -25,6 +25,13 @@ passport_1.default.use(new passport_jwt_1.Strategy({
         });
         if (!user)
             return done(null, false);
+        if (jwtPayload.tokenVersion !== user.tokenVersion) {
+            return done(null, false, {
+                message: 'Session expired. Please log in again.',
+            });
+        }
+        // Strip tokenVersion so it doesn't leak into req.user
+        const { tokenVersion: _tv, ...safeUser } = user;
         return done(null, user);
     }
     catch (err) {
@@ -120,6 +127,7 @@ passport_1.default.use(new passport_google_oauth20_1.Strategy({
         const token = (0, generateToken_1.default)({
             id: user.id,
             email: user.email,
+            tokenVersion: user.tokenVersion,
         });
         const userData = {
             id: user.id,

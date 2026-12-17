@@ -35,6 +35,34 @@ export const selfDeleteAccountSchema = z.object({
   }),
 });
 
+
+export const suspendUserSchema = z.object({
+  params: z.object({
+    userId: z.string().cuid("Invalid user ID"),
+  }),
+  body: z.object({
+    reason: z
+      .string()
+      .max(500, "Reason must be less than 500 characters")
+      .optional(),
+  }),
+});
+
+export const unsuspendUserSchema = z.object({
+  params: z.object({
+    userId: z.string().cuid("Invalid user ID"),
+  }),
+});
+
+export const getSuspendedUsersSchema = z.object({
+  query: z.object({
+    page: z.string().optional(),
+    limit: z.string().optional(),
+    role: z.enum(["ADMIN", "VENDOR", "USER", "STAFF"]).optional(),
+    search: z.string().optional(),
+  }),
+});
+
 // export const updateProfileSchema = z.object({
 //   body: z.object({
 //     fullName: z.string().min(1, 'Full name is required').optional(),

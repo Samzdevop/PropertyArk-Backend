@@ -5,12 +5,14 @@ interface TokenPayload {
     id: string;
     email?: string
     phone?: string
+    tokenVersion: number; 
 }
 
 const generateToken = (user: TokenPayload): string => {
     return jwt.sign(
         {
             id: user.id,
+            tokenVersion: user.tokenVersion,
              ...(user.email && {email: user.email}),
              ...(user.phone && {phone: user.phone })
         },

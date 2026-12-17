@@ -10,6 +10,7 @@ const BadRequestError_1 = require("../errors/BadRequestError");
 const NotFoundError_1 = require("../errors/NotFoundError");
 const ForbiddenError_1 = require("../errors/ForbiddenError");
 const logger_1 = __importDefault(require("../config/logger"));
+const creditNotification_service_1 = require("./creditNotification.service");
 class CreditPointService {
     static generateTransactionNumber() {
         const year = new Date().getFullYear();
@@ -178,6 +179,7 @@ class CreditPointService {
             return { user: updatedUser, transaction };
         });
         logger_1.default.info(`Deducted ${points} credit points from user ${userId}. Type: ${type}`);
+        creditNotification_service_1.CreditNotificationService.sendPointsDeducted(userId, points, balanceAfter, description).catch(err => logger_1.default.error("Deduction notification failed:", err));
         return result;
     }
     static async awardNewVendorBonus(vendorId) {
@@ -474,111 +476,79 @@ class CreditPointService {
         return result.count;
     }
     static async adminGiftCreditPoints(adminId, data) {
-        const { vendorIds, points, name, expiresAt, reason } = data;
         const admin = await prisma_1.default.user.findUnique({
             where: { id: adminId },
-            select: { id: true, role: true, fullName: true }
+            select: { id: true, role: true }
         });
         if (!admin || admin.role !== client_1.Role.ADMIN) {
             throw new ForbiddenError_1.ForbiddenError("Only admins can gift credit points");
         }
-        if (!points || points <= 0) {
+        if (!data.points || data.points <= 0) {
             throw new BadRequestError_1.BadRequestError("Points must be greater than 0");
         }
-        if (!name || name.trim().length === 0) {
-            throw new BadRequestError_1.BadRequestError("A name for the credit grant is required");
-        }
-        let targetVendors = [];
-        if (vendorIds && vendorIds.length > 0) {
-            targetVendors = await prisma_1.default.user.findMany({
+        const expiresAt = data.expiresAt ? new Date(data.expiresAt) : undefined;
+        // Resolve target vendors: if vendorIds omitted/empty → all VENDOR users
+        let targetVendorIds;
+        if (data.vendorIds && data.vendorIds.length > 0) {
+            const vendors = await prisma_1.default.user.findMany({
                 where: {
-                    id: { in: vendorIds },
+                    id: { in: data.vendorIds },
                     role: client_1.Role.VENDOR,
-                    isVerified: true,
-                    isSuspended: false,
-                    isDeleted: false
+                    isDeleted: false,
                 },
-                select: { id: true, email: true, fullName: true, creditPoints: true }
+                select: { id: true },
             });
-            if (targetVendors.length !== vendorIds.length) {
-                const foundIds = targetVendors.map(v => v.id);
-                const missing = vendorIds.filter(id => !foundIds.includes(id));
-                throw new NotFoundError_1.NotFoundError(`Some vendor IDs were not found, not vendors, or not eligible: ${missing.join(', ')}`);
+            if (vendors.length === 0) {
+                throw new BadRequestError_1.BadRequestError("No valid vendor accounts found for the provided IDs");
             }
+            if (vendors.length !== data.vendorIds.length) {
+                const foundIds = new Set(vendors.map((v) => v.id));
+                const missing = data.vendorIds.filter((id) => !foundIds.has(id));
+                throw new BadRequestError_1.BadRequestError(`Some vendor IDs are invalid or not vendors: ${missing.join(", ")}`);
+            }
+            targetVendorIds = vendors.map((v) => v.id);
         }
         else {
-            targetVendors = await prisma_1.default.user.findMany({
-                where: {
-                    role: client_1.Role.VENDOR,
-                    isVerified: true,
-                    isSuspended: false,
-                    isDeleted: false
-                },
-                select: { id: true, email: true, fullName: true, creditPoints: true }
+            const allVendors = await prisma_1.default.user.findMany({
+                where: { role: client_1.Role.VENDOR, isDeleted: false },
+                select: { id: true },
             });
-            if (targetVendors.length === 0) {
-                throw new NotFoundError_1.NotFoundError("No eligible vendors found to receive credit points");
+            targetVendorIds = allVendors.map((v) => v.id);
+        }
+        if (targetVendorIds.length === 0) {
+            throw new BadRequestError_1.BadRequestError("No vendors found to gift points to");
+        }
+        const grantId = `GRANT-${Date.now()}-${Math.floor(Math.random() * 10000)
+            .toString()
+            .padStart(4, "0")}`;
+        let successCount = 0;
+        for (const vendorId of targetVendorIds) {
+            try {
+                const result = await this.addCreditPoints(vendorId, data.points, client_1.CreditTransactionType.ADMIN_ADJUSTMENT, `Admin gift: ${data.name}${data.reason ? ` — ${data.reason}` : ""}`, {
+                    expiresAt,
+                    metadata: {
+                        grantId,
+                        grantName: data.name,
+                        reason: data.reason,
+                        giftedBy: adminId,
+                        isGift: true,
+                    },
+                });
+                successCount++;
+                // Fire-and-forget notification (in-app + email) for this vendor
+                creditNotification_service_1.CreditNotificationService.sendPointsGifted(vendorId, data.points, result.user.creditPoints, // new balance after addCreditPoints
+                data.name, data.reason, expiresAt).catch(err => logger_1.default.error(`Gift notification failed for vendor ${vendorId}:`, err));
+            }
+            catch (err) {
+                logger_1.default.error(`Failed to gift ${data.points} points to vendor ${vendorId}:`, err);
             }
         }
-        const expiryDate = expiresAt ? new Date(expiresAt) : null;
-        if (expiryDate && isNaN(expiryDate.getTime())) {
-            throw new BadRequestError_1.BadRequestError("Invalid expiresAt date format");
-        }
-        const grantId = `GRANT-${Date.now()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-        const results = await prisma_1.default.$transaction(async (tx) => {
-            const createdTransactions = [];
-            for (const vendor of targetVendors) {
-                const balanceBefore = vendor.creditPoints;
-                const balanceAfter = balanceBefore + points;
-                await tx.user.update({
-                    where: { id: vendor.id },
-                    data: {
-                        creditPoints: balanceAfter,
-                        creditPointsPurchased: { increment: points }
-                    }
-                });
-                const transaction = await tx.creditTransaction.create({
-                    data: {
-                        transactionNumber: this.generateTransactionNumber(),
-                        userId: vendor.id,
-                        type: client_1.CreditTransactionType.ADMIN_ADJUSTMENT,
-                        status: client_1.CreditTransactionStatus.COMPLETED,
-                        points,
-                        balanceBefore,
-                        balanceAfter,
-                        description: `Admin credit grant: ${name}${reason ? ` — ${reason}` : ''}`,
-                        metadata: {
-                            grantId,
-                            grantName: name,
-                            grantedBy: admin.id,
-                            grantedByName: admin.fullName,
-                            reason: reason || null
-                        },
-                        expiresAt: expiryDate
-                    }
-                });
-                createdTransactions.push({
-                    transactionId: transaction.id,
-                    vendorId: vendor.id,
-                    vendorEmail: vendor.email,
-                    vendorName: vendor.fullName,
-                    points,
-                    balanceBefore,
-                    balanceAfter
-                });
-            }
-            return createdTransactions;
-        });
-        // Logger.info(
-        //   `Admin ${admin.email} gifted ${points} points to ${targetVendors.length} vendor(s). Grant: ${grantId}`
-        // );
+        logger_1.default.info(`Admin ${adminId} gifted ${data.points} points to ${successCount}/${targetVendorIds.length} vendors (grant: ${grantId})`);
         return {
             grantId,
-            name,
-            points,
-            expiresAt: expiryDate,
-            vendorCount: targetVendors.length,
-            transactions: results
+            name: data.name,
+            points: data.points,
+            vendorCount: successCount,
         };
     }
 }

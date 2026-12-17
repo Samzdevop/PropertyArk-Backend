@@ -24,6 +24,14 @@ passport.use(
 					where: { id: jwtPayload.id },
 				});
 				if (!user) return done(null, false);
+        if (jwtPayload.tokenVersion !== user.tokenVersion) {
+					return done(null, false, {
+						message: 'Session expired. Please log in again.',
+					});
+				}
+
+				// Strip tokenVersion so it doesn't leak into req.user
+				const { tokenVersion: _tv, ...safeUser } = user;
 				return done(null, user);
 			} catch (err) {
 				return done(err, false);
@@ -127,6 +135,7 @@ passport.use(
         const token = generateToken({
           id: user.id,
           email: user.email,
+          tokenVersion: user.tokenVersion,
         });
 
         const userData = {

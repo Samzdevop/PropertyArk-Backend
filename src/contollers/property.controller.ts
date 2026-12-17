@@ -4,13 +4,14 @@ import { sendSuccessResponse } from "../utils/sendSuccessResponse";
 import { PropertyService } from "../services/property.service";
 import { MediaService } from "../services/media.service";
 import { attachBaseUrlUploads } from "../utils/attachBaseUrl.utils";
-import { Role, PropertyListingStatus, VerificationStatus } from "@prisma/client";
+import { Role, PropertyListingStatus, VerificationStatus, CreditTransactionType } from "@prisma/client";
 import { ForbiddenError } from "../errors/ForbiddenError";
 import { NotFoundError } from "../errors/NotFoundError";
 import { BadRequestError } from "../errors/BadRequestError";
 import { serializeDates } from "../utils/serialize.utils";
 import { logActivity } from "./activity.controller";
 import { ViewTrackingService } from "../services/viewTracking.service";
+import { CreditPointService } from "../services/creditPoint.service";
 
 
 export const createProperty = async (
@@ -33,12 +34,45 @@ export const createProperty = async (
       }
     }
 
+    const billingUserId =
+      user.role === Role.ADMIN && req.body.vendorId ? req.body.vendorId : user.id;
+
+    // Only charge VENDOR users (admin creating for self doesn't charge)
+    const billingUser = await prisma.user.findUnique({
+      where: { id: billingUserId },
+      select: { id: true, role: true, creditPoints: true },
+    });
+    if (!billingUser) throw new NotFoundError("Billing user not found");
+
+    if (billingUser.role === Role.VENDOR) {
+      const check = await CreditPointService.canCreateProperty(billingUserId);
+      if (!check.canCreate) {
+        throw new BadRequestError(check.message || "Insufficient credit points");
+      }
+    }
+
     const property = await PropertyService.createProperty(
       user.id,
       user.role,
       req.body,
       files
     );
+
+    if (billingUser.role === Role.VENDOR) {
+      const settings = await CreditPointService.getSettings();
+      try {
+        await CreditPointService.deductCreditPoints(
+          billingUserId,
+          settings.propertyCreationCost,
+          CreditTransactionType.PROPERTY_CREATION,
+          `Property creation: ${property.name}`,
+          { propertyId: property.id }
+        );
+      } catch (err) {
+        await prisma.property.delete({ where: { id: property.id } }).catch(() => {});
+        throw err;
+      }
+    }
 
     await logActivity(
       user.id,
@@ -50,7 +84,8 @@ export const createProperty = async (
         listingStatus: PropertyListingStatus.PENDING,
         ...(user.role === Role.ADMIN && req.body.vendorId && {
           createdOnBehalfOf: req.body.vendorId,
-          createdByAdmin: user.id
+          createdByAdmin: user.id,
+          billedVendor: req.body.vendorId,
         })
       },
       req

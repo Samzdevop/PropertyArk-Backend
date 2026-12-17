@@ -384,6 +384,7 @@ export const login = async (
 
         const token = generateToken({
             id: user.id,
+            tokenVersion: user.tokenVersion,  
         });
         sendSuccessResponse(res, "Login successful", { token, user: userData });
     } catch (error) {
@@ -521,16 +522,25 @@ export const logout = async (
     const userId = (req.user as any)?.id;
 
     if (userId) {
-      await prisma.activityLog.create({
-        data: {
-          userId,
-          action: 'LOGOUT',
-          entityType: 'USER',
-          entityId: userId,
-          ipAddress: req.ip,
-          userAgent: req.get('user-agent')
-        }
-      });
+      await prisma.$transaction([
+        prisma.activityLog.create({
+          data: {
+            userId,
+            action: "LOGOUT",
+            entityType: "USER",
+            entityId: userId,
+            ipAddress: req.ip,
+            userAgent: req.get("user-agent"),
+          },
+        }),
+        prisma.user.update({
+          where: { id: userId },
+          data: {
+            lastLogin: new Date(),
+            tokenVersion: { increment: 1 }, // 🔑 invalidates all existing JWTs
+          },
+        }),
+      ]);
     }
 
     sendSuccessResponse(res, "Logged out successfully");

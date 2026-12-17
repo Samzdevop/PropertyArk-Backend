@@ -248,7 +248,7 @@ class PropertyService {
     //   return property;
     // }
     static async createProperty(userId, userRole, data, files) {
-        const { name, description, type, listingType, address, city, state, country, zipCode, size, sizeUnit, bedrooms, bathrooms, yearBuilt, amenities, rentAmount, salePrice, landFee, shortletAmount, staffId, status, checkInTime, checkOutTime, houseRules, cancellationPolicy, propertyLandMark, distance, furnished, rentDuration } = data;
+        const { name, description, type, listingType, address, city, state, country, zipCode, size, sizeUnit, bedrooms, bathrooms, yearBuilt, amenities, rentAmount, salePrice, landFee, shortletAmount, vendorId: targetVendorId, staffId, status, checkInTime, checkOutTime, houseRules, cancellationPolicy, propertyLandMark, distance, furnished, rentDuration } = data;
         let propertyStatus;
         if (!status) {
             throw new BadRequestError_1.BadRequestError(`Status is required. Valid values: ${Object.values(client_1.PropertyStatus).join(', ')}`);
@@ -313,6 +313,29 @@ class PropertyService {
                 throw new BadRequestError_1.BadRequestError(check.message);
             }
             vendorId = userId;
+        }
+        if (userRole === client_1.Role.ADMIN) {
+            if (targetVendorId) {
+                const vendor = await prisma_1.default.user.findUnique({
+                    where: { id: targetVendorId, role: client_1.Role.VENDOR },
+                    select: { id: true, ninVerificationStatus: true }
+                });
+                if (!vendor)
+                    throw new NotFoundError_1.NotFoundError("Vendor not found");
+                // OPTIONAL: enforce vendor NIN verification for admin-created properties too.
+                // Comment this out if admins should be able to seed properties for unverified vendors.
+                // if (vendor.ninVerificationStatus !== VerificationStatus.VERIFIED) {
+                //   throw new ForbiddenError("Target vendor's NIN is not verified");
+                // }
+                vendorId = vendor.id;
+                // If admin didn't pass a staffId, attribute the record to the admin (audit trail).
+                if (!staffId)
+                    staffIdToUse = userId;
+            }
+            else {
+                // Preserve existing behaviour — admin as vendor fallback
+                vendorId = userId;
+            }
         }
         const propertyData = {
             name,
@@ -397,6 +420,17 @@ class PropertyService {
         }
         if (files && Object.keys(files).length > 0) {
             this.uploadPropertyMediaInBackground(property.id, files);
+        }
+        if (userRole === client_1.Role.ADMIN && targetVendorId && targetVendorId !== userId) {
+            await prisma_1.default.notification.create({
+                data: {
+                    userId: targetVendorId,
+                    type: 'GENERAL',
+                    title: 'Property Created on Your Behalf',
+                    message: `An admin created the property "${property.name}" on your behalf. It is pending review.`,
+                    data: { propertyId: property.id }
+                }
+            });
         }
         return property;
     }

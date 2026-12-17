@@ -39656,3 +39656,10 @@
 2026-12-01 21:16:18 [32minfo[39m [32mSocket.IO server initialized[39m
 2026-12-01 21:16:18 [32minfo[39m [32mKey rotation job scheduled (daily)[39m
 2026-12-01 21:16:24 [32minfo[39m [32mSIGINT received. Starting graceful shutdown...[39m
+2026-12-17 01:48:00 [32minfo[39m [32mKey manager initialized successfully[39m
+2026-12-17 01:48:00 [32minfo[39m [32mEncryption initialized successfully[39m
+2026-12-17 01:48:00 [32minfo[39m [32mSocket.IO server initialized[39m
+2026-12-17 01:48:00 [32minfo[39m [32mKey rotation job scheduled (daily)[39m
+2026-12-17 01:48:05 [32minfo[39m [32mSIGINT received. Starting graceful shutdown...[39m
+2026-12-17 01:52:10 [33mwarn[39m [33mNo user found with admin@example.com. Nothing to update.[39m
+2026-12-17 01:53:23 [32minfo[39m [32m✅ Updated admin email: admin@property.com → admin@propertyark.ng (user id: cmrirxif2000094i4f8lbor4s)[39m

@@ -9,6 +9,7 @@ const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const generateToken = (user) => {
     return jsonwebtoken_1.default.sign({
         id: user.id,
+        tokenVersion: user.tokenVersion,
         ...(user.email && { email: user.email }),
         ...(user.phone && { phone: user.phone })
     }, process.env.JWT_SECRET, {

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>KYC Status</title></head>
+<body style="font-family: Arial, sans-serif; background:#f5f5f5; padding:24px;">
+  <div style="max-width:600px; margin:0 auto; background:#fff; border-radius:8px; padding:32px;">
+    <h2 style="color:#1a1a1a;">Hello {{fullName}},</h2>
+    {{#if isVerified}}
+      <p>Great news! Your <strong>NIN verification has been approved</strong>.</p>
+      <p>You can now create and list properties on Property Ark.</p>
+      <a href="{{dashboardUrl}}" style="display:inline-block; background:#0f766e; color:#fff; padding:12px 24px; border-radius:6px; text-decoration:none;">Go to Dashboard</a>
+    {{else}}
+      <p>Unfortunately, your <strong>NIN verification was rejected</strong>.</p>
+      <p><strong>Reason:</strong> {{rejectionReason}}</p>
+      <p>Please log in and re-upload a clear, valid NIN document.</p>
+      <a href="{{dashboardUrl}}" style="display:inline-block; background:#b91c1c; color:#fff; padding:12px 24px; border-radius:6px; text-decoration:none;">Re-upload NIN</a>
+    {{/if}}
+    <p style="margin-top:32px; color:#666; font-size:12px;">© {{currentYear}} Property Ark. All rights reserved.</p>
+  </div>
+</body>
+</html>

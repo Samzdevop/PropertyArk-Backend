@@ -85,6 +85,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:reset": "prisma migrate reset",
     "prisma:seed": "ts-node src/prisma/seed.ts",
+    "prisma:update-admin-email": "ts-node src/prisma/update-admin-email.ts",
     "db:reset": "yarn prisma:reset && yarn prisma:seed",
     "db:refresh": "yarn prisma:migrate && yarn prisma:seed",
     "key:generate": "ts-node src/scripts/keyManagement.ts generate-key",
